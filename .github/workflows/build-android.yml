@@ -56,6 +56,7 @@ jobs:
           key: android-gradle-cxx-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'build.gradle', 'TMessagesProj/build.gradle', 'TMessagesProj_App/build.gradle', 'TMessagesProj/jni/CMakeLists.txt') }}
           restore-keys: |
             android-gradle-cxx-${{ runner.os }}-
+          save-always: true
 
       - name: Cache and download sherpa-onnx-2.0.4.aar
         id: cache-aar
@@ -63,6 +64,7 @@ jobs:
         with:
           path: TMessagesProj/libs/sherpa-onnx-2.0.4.aar
           key: sherpa-onnx-aar-2.0.4
+          save-always: true
 
       - name: Download sherpa-onnx-2.0.4.aar
         if: steps.cache-aar.outputs.cache-hit != 'true'
@@ -77,6 +79,7 @@ jobs:
         with:
           path: TMessagesProj/src/main/assets/stt_models
           key: persian-stt-models-v1
+          save-always: true
 
       - name: Download and verify STT models
         if: steps.cache-models.outputs.cache-hit != 'true'
