@@ -966,8 +966,10 @@ public class SecretMediaViewer implements NotificationCenter.NotificationCenterD
                 WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR |
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE |
                 WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS;
-        windowLayoutParams.flags |= WindowManager.LayoutParams.FLAG_SECURE;
-        AndroidUtilities.logFlagSecure();
+        if (!org.telegram.messenger.GhostConfig.unlockTtlPhotos()) {
+            windowLayoutParams.flags |= WindowManager.LayoutParams.FLAG_SECURE;
+            AndroidUtilities.logFlagSecure();
+        }
         centerImage.setParentView(containerView);
         centerImage.setForceCrossfade(true);
 
@@ -1606,12 +1608,14 @@ public class SecretMediaViewer implements NotificationCenter.NotificationCenterD
             }
             containerView.setLayerType(View.LAYER_TYPE_NONE, null);
             containerView.invalidate();
-            secretDeleteTimer.setDestroyTime(messageObject.messageOwner.destroyTimeMillis, messageObject.messageOwner.ttl, false);
-            if (closeAfterAnimation) {
-                closePhoto(true, true);
-            } else {
-                if (ignoreDelete && MessagesController.getGlobalMainSettings().getInt("viewoncehint", 0) < 3) {
-                    showSecretHint();
+            if (!(org.telegram.messenger.GhostConfig.unlockTtlPhotos() && messageObject.isPhoto())) {
+                secretDeleteTimer.setDestroyTime(messageObject.messageOwner.destroyTimeMillis, messageObject.messageOwner.ttl, false);
+                if (closeAfterAnimation) {
+                    closePhoto(true, true);
+                } else {
+                    if (ignoreDelete && MessagesController.getGlobalMainSettings().getInt("viewoncehint", 0) < 3) {
+                        showSecretHint();
+                    }
                 }
             }
         };

@@ -1333,6 +1333,9 @@ public class StoriesController {
         if (storyItem.justUploaded) {
             storyItem.justUploaded = false;
         }
+        if (org.telegram.messenger.GhostConfig.ghostHideStoryView()) {
+            return false;
+        }
         int currentReadId = dialogIdToMaxReadId.get(dialogId);
         int newReadId = Math.max(userStories.max_read_id, Math.max(currentReadId, storyItem.id));
         NotificationsController.getInstance(currentAccount).processReadStories(dialogId, newReadId);

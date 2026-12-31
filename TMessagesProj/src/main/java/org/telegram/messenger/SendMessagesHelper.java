@@ -1779,10 +1779,19 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     }
 
     protected void processSentMessage(int id) {
+        MessageObject sentObj = unsentMessages.get(id);
         int prevSize = unsentMessages.size();
         unsentMessages.remove(id);
         if (prevSize != 0 && unsentMessages.size() == 0) {
             checkUnsentMessages();
+        }
+        if (sentObj != null) {
+            if (GhostConfig.ghostReadOnSend()) {
+                getMessagesController().markDialogAsReadForced(sentObj.getDialogId());
+            }
+            if (GhostConfig.ghostHideOnline()) {
+                AndroidUtilities.runOnUIThread(() -> getMessagesController().sendGhostOfflineIfEnabled(), 1000);
+            }
         }
     }
 
@@ -2325,6 +2334,82 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             long lastGroupedId;
             for (int a = 0; a < messages.size(); a++) {
                 MessageObject msgObj = messages.get(a);
+                boolean isProtectedSource = msgObj.messageOwner != null && (
+                    msgObj.messageOwner.noforwards ||
+                    getMessagesController().isPeerNoForwards(msgObj.getDialogId()) ||
+                    (msgObj.isPhoto() && (msgObj.messageOwner instanceof TLRPC.TL_message_secret || (MessageObject.getMedia(msgObj.messageOwner) != null && MessageObject.getMedia(msgObj.messageOwner).ttl_seconds != 0)))
+                );
+                if (isProtectedSource && (GhostConfig.allowProtectedSaveForward() || GhostConfig.unlockTtlPhotos())) {
+                    long gid = msgObj.messageOwner.grouped_id;
+                    if (gid != 0) {
+                        ArrayList<SendingMediaInfo> albumMedia = new ArrayList<>();
+                        int j = a;
+                        while (j < messages.size() && messages.get(j).messageOwner != null && messages.get(j).messageOwner.grouped_id == gid) {
+                            MessageObject item = messages.get(j);
+                            File f = FileLoader.getInstance(currentAccount).getPathToMessage(item.messageOwner);
+                            if (f != null && f.exists()) {
+                                SendingMediaInfo info = new SendingMediaInfo();
+                                info.path = f.getAbsolutePath();
+                                info.isVideo = item.isVideo();
+                                info.ttl = 0;
+                                if (!hideCaption && item.messageOwner.message != null) {
+                                    info.caption = item.messageOwner.message;
+                                    info.entities = item.messageOwner.entities;
+                                }
+                                albumMedia.add(info);
+                            } else {
+                                AndroidUtilities.runOnUIThread(() -> {
+                                    if (ApplicationLoader.applicationContext != null) {
+                                        android.widget.Toast.makeText(ApplicationLoader.applicationContext, "Please download media first before forwarding.", android.widget.Toast.LENGTH_SHORT).show();
+                                    }
+                                });
+                            }
+                            j++;
+                        }
+                        if (!albumMedia.isEmpty()) {
+                            prepareSendingMedia(AccountInstance.getInstance(currentAccount), albumMedia, peer, null, replyToTopMsg, null, null, false, albumMedia.size() > 1, null, notify, scheduleDate, scheduleRepeatPeriod, 0, false, null, null, 0, false, payStars, monoForumPeerId, suggestionParams);
+                        }
+                        a = j - 1;
+                        continue;
+                    }
+                    if (msgObj.type == MessageObject.TYPE_TEXT && !TextUtils.isEmpty(msgObj.messageText)) {
+                        TLGen_WebPage webPage = msgObj.messageOwner.media != null ? msgObj.messageOwner.media.webpage : null;
+                        final SendMessageParams params = SendMessageParams.of(msgObj.messageText.toString(), peer, null, replyToTopMsg, webPage, webPage != null, msgObj.messageOwner.entities, null, null, notify, scheduleDate, scheduleRepeatPeriod, null, false);
+                        params.suggestionParams = suggestionParams;
+                        params.monoForumPeer = monoForumPeerId;
+                        sendMessage(params);
+                        continue;
+                    }
+                    File f = FileLoader.getInstance(currentAccount).getPathToMessage(msgObj.messageOwner);
+                    if (f == null || !f.exists()) {
+                        AndroidUtilities.runOnUIThread(() -> {
+                            if (ApplicationLoader.applicationContext != null) {
+                                android.widget.Toast.makeText(ApplicationLoader.applicationContext, "Please download media first before forwarding.", android.widget.Toast.LENGTH_SHORT).show();
+                            }
+                        });
+                        continue;
+                    }
+                    if (msgObj.isPhoto() || msgObj.isVideo()) {
+                        ArrayList<SendingMediaInfo> one = new ArrayList<>();
+                        SendingMediaInfo info = new SendingMediaInfo();
+                        info.path = f.getAbsolutePath();
+                        info.isVideo = msgObj.isVideo();
+                        info.ttl = 0;
+                        if (!hideCaption && msgObj.messageOwner.message != null) {
+                            info.caption = msgObj.messageOwner.message;
+                            info.entities = msgObj.messageOwner.entities;
+                        }
+                        one.add(info);
+                        prepareSendingMedia(AccountInstance.getInstance(currentAccount), one, peer, null, replyToTopMsg, null, null, false, false, null, notify, scheduleDate, scheduleRepeatPeriod, 0, false, null, null, 0, false, payStars, monoForumPeerId, suggestionParams);
+                    } else {
+                        ArrayList<String> paths = new ArrayList<>();
+                        paths.add(f.getAbsolutePath());
+                        String cap = (!hideCaption && msgObj.messageOwner.message != null) ? msgObj.messageOwner.message : null;
+                        ArrayList<TLRPC.MessageEntity> ents = (!hideCaption) ? msgObj.messageOwner.entities : null;
+                        prepareSendingDocuments(AccountInstance.getInstance(currentAccount), paths, paths, null, cap, ents, msgObj.getMimeType(), peer, null, replyToTopMsg, null, null, null, notify, scheduleDate, scheduleRepeatPeriod, null, null, 0, false, payStars, monoForumPeerId, suggestionParams);
+                    }
+                    continue;
+                }
                 if (msgObj.getId() <= 0 || msgObj.needDrawBluredPreview()) {
                     if (msgObj.type == MessageObject.TYPE_TEXT && !TextUtils.isEmpty(msgObj.messageText)) {
                         TLGen_WebPage webPage = msgObj.messageOwner.media != null ? msgObj.messageOwner.media.webpage : null;

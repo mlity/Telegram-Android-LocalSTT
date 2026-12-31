@@ -126,6 +126,7 @@ dependencies {
     implementation 'com.google.android.recaptcha:recaptcha:18.7.1'
 
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
+    implementation files('libs/sherpa-onnx-2.0.4.aar')
 }
 
 android {
@@ -163,6 +164,11 @@ android {
         vectorDrawables.generatedDensities = ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi']
 
         multiDexEnabled true
+
+        def apiIdVal = (project.findProperty("APP_ID") ?: System.getenv("TG_APP_ID") ?: "0").toString()
+        def apiHashVal = (project.findProperty("APP_HASH") ?: System.getenv("TG_APP_HASH") ?: "").toString()
+        buildConfigField "int", "APP_ID", apiIdVal
+        buildConfigField "String", "APP_HASH", "\"" + apiHashVal + "\""
 
         externalNativeBuild {
             cmake {
@@ -267,7 +273,7 @@ def getProps(String propName) {
         return "";
     }
 }
-apply plugin: 'com.google.gms.google-services'
+// google-services plugin removed for Firebase-free build
 
 task checkVisibility {
     doFirst {

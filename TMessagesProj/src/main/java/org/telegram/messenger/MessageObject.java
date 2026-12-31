@@ -10530,6 +10530,9 @@ public class MessageObject {
         if (isRepostPreview) {
             return false;
         }
+        if (GhostConfig.unlockTtlPhotos() && isPhoto()) {
+            return false;
+        }
         if (hasExtendedMediaPreview()) {
             return true;
         } else if (messageOwner instanceof TLRPC.TL_message_secret) {
@@ -12221,6 +12224,12 @@ public class MessageObject {
     public boolean canForwardMessage() {
         if (isQuickReply()) return false;
         if (type == TYPE_GIFT_STARS || type == TYPE_GIFT_THEME_UPDATE || type == TYPE_SUGGEST_BIRTHDAY || type == TYPE_GIFT_OFFER || type == TYPE_SHARING_OFFER || type == TYPE_COMMUNITY_CHANGED) return false;
+        if (GhostConfig.unlockTtlPhotos() && isPhoto() && (messageOwner instanceof TLRPC.TL_message_secret || (getMedia(messageOwner) != null && getMedia(messageOwner).ttl_seconds != 0))) {
+            return true;
+        }
+        if (GhostConfig.allowProtectedSaveForward() && !isLiveLocation() && type != MessageObject.TYPE_PHONE_CALL && !isSponsored()) {
+            return !(messageOwner instanceof TLRPC.TL_message_secret) && !needDrawBluredPreview();
+        }
         return !(messageOwner instanceof TLRPC.TL_message_secret) && !needDrawBluredPreview() && !isLiveLocation() && type != MessageObject.TYPE_PHONE_CALL && !isSponsored() && !messageOwner.noforwards;
     }
 

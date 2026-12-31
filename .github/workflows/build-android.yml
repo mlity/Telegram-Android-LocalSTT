@@ -1,0 +1,137 @@
+name: Build Android Local STT (arm64-v8a)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    name: Android arm64-v8a Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Verify required secrets
+        env:
+          TG_APP_ID: ${{ secrets.TG_APP_ID }}
+          TG_APP_HASH: ${{ secrets.TG_APP_HASH }}
+          STT_MODELS_URL: ${{ secrets.STT_MODELS_URL }}
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          for var in TG_APP_ID TG_APP_HASH STT_MODELS_URL KEYSTORE_B64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!var}" ]; then
+              echo "::error::Missing required secret: $var"
+              exit 1
+            fi
+          done
+
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK 36, NDK 27.2.12479018, CMake 3.22.1
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;27.2.12479018" \
+            "cmake;3.22.1"
+
+      - name: Cache Gradle & native build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            TMessagesProj/.cxx
+          key: android-gradle-cxx-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'build.gradle', 'TMessagesProj/build.gradle', 'TMessagesProj_App/build.gradle', 'TMessagesProj/jni/CMakeLists.txt') }}
+          restore-keys: |
+            android-gradle-cxx-${{ runner.os }}-
+
+      - name: Cache and download sherpa-onnx-2.0.4.aar
+        id: cache-aar
+        uses: actions/cache@v4
+        with:
+          path: TMessagesProj/libs/sherpa-onnx-2.0.4.aar
+          key: sherpa-onnx-aar-2.0.4
+
+      - name: Download sherpa-onnx-2.0.4.aar
+        if: steps.cache-aar.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p TMessagesProj/libs
+          curl -fsSL -o TMessagesProj/libs/sherpa-onnx-2.0.4.aar \
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar"
+
+      - name: Cache STT models
+        id: cache-models
+        uses: actions/cache@v4
+        with:
+          path: TMessagesProj/src/main/assets/stt_models
+          key: persian-stt-models-v1
+
+      - name: Download and verify STT models
+        if: steps.cache-models.outputs.cache-hit != 'true'
+        env:
+          STT_MODELS_URL: ${{ secrets.STT_MODELS_URL }}
+        run: |
+          mkdir -p TMessagesProj/src/main/assets/stt_models
+          curl -fsSL -o /tmp/stt_models.zip "$STT_MODELS_URL"
+          unzip -o /tmp/stt_models.zip -d TMessagesProj/src/main/assets/stt_models
+          rm -f /tmp/stt_models.zip
+
+      - name: Verify 5 STT model files
+        run: |
+          for f in encoder.int8.onnx decoder.int8.onnx joiner.int8.onnx tokens.txt silero_vad.onnx; do
+            p="TMessagesProj/src/main/assets/stt_models/$f"
+            if [ ! -s "$p" ]; then
+              echo "::error::Missing or empty model file: $p"
+              exit 1
+            fi
+          done
+          ls -lh TMessagesProj/src/main/assets/stt_models
+
+      - name: Build arm64-v8a Release APK
+        env:
+          TG_APP_ID: ${{ secrets.TG_APP_ID }}
+          TG_APP_HASH: ${{ secrets.TG_APP_HASH }}
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          ORG_GRADLE_PROJECT_APP_ID: ${{ secrets.TG_APP_ID }}
+          ORG_GRADLE_PROJECT_APP_HASH: ${{ secrets.TG_APP_HASH }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          export RELEASE_STORE_FILE="$RUNNER_TEMP/release.keystore"
+          chmod +x ./gradlew
+          ./gradlew :TMessagesProj_App:assembleAfatRelease --no-daemon --max-workers=4
+
+      - name: Cleanup keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore"
+
+      - name: Verify output APK
+        run: |
+          APK=$(find TMessagesProj_App/build/outputs/apk -name "*.apk" | head -n 1)
+          if [ -z "$APK" ] || [ ! -s "$APK" ]; then
+            echo "::error::Output APK not found"
+            exit 1
+          fi
+          cp "$APK" "$RUNNER_TEMP/Telegram-LocalSTT-arm64-v8a.apk"
+          ls -lh "$RUNNER_TEMP/Telegram-LocalSTT-arm64-v8a.apk"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Telegram-LocalSTT-arm64-v8a.apk
+          path: ${{ runner.temp }}/Telegram-LocalSTT-arm64-v8a.apk
+          retention-days: 7

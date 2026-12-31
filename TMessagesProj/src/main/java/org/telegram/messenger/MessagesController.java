@@ -8687,7 +8687,7 @@ public class MessagesController extends BaseController implements NotificationCe
         if (getUserConfig().isClientActivated()) {
             if (!ignoreSetOnline && getConnectionsManager().getPauseTime() == 0 && ApplicationLoader.isScreenOn && !ApplicationLoader.mainInterfacePausedStageQueue) {
                 if (ApplicationLoader.mainInterfacePausedStageQueueTime != 0 && Math.abs(ApplicationLoader.mainInterfacePausedStageQueueTime - System.currentTimeMillis()) > 1000) {
-                    if (statusSettingState != 1 && (lastStatusUpdateTime == 0 || Math.abs(System.currentTimeMillis() - lastStatusUpdateTime) >= 55000 || offlineSent)) {
+                    if (statusSettingState != 1 && !GhostConfig.ghostHideOnline() && (lastStatusUpdateTime == 0 || Math.abs(System.currentTimeMillis() - lastStatusUpdateTime) >= 55000 || offlineSent)) {
                         statusSettingState = 1;
 
                         if (statusRequest != 0) {
@@ -9556,6 +9556,9 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public boolean sendTyping(long dialogId, long threadMsgId, int action, String emojicon, int classGuid) {
+        if (GhostConfig.ghostHideTyping()) {
+            return false;
+        }
         if (action < 0 || action >= sendingTypings.length || dialogId == 0) {
             return false;
         }
@@ -12672,6 +12675,15 @@ public class MessagesController extends BaseController implements NotificationCe
         if (messageObject.scheduled) {
             return;
         }
+        if (GhostConfig.unlockTtlPhotos()
+                && messageObject.isPhoto()
+                && messageObject.messageOwner != null
+                && messageObject.messageOwner.ttl != 0) {
+            return;
+        }
+        if (GhostConfig.ghostHideVoiceRead() && messageObject.isVoice()) {
+            return;
+        }
         ArrayList<Integer> arrayList = new ArrayList<>();
         if (messageObject.messageOwner.mentioned) {
             getMessagesStorage().markMentionMessageAsRead(-messageObject.messageOwner.peer_id.channel_id, messageObject.getId(), messageObject.getDialogId());
@@ -12947,7 +12959,41 @@ public class MessagesController extends BaseController implements NotificationCe
         getConnectionsManager().sendRequest(req, null);
     }
 
+    public void sendGhostOfflineIfEnabled() {
+        if (!GhostConfig.ghostHideOnline()) {
+            return;
+        }
+        Utilities.stageQueue.postRunnable(() -> {
+            TLMethod_account_updateStatus req = new TLMethod_account_updateStatus();
+            req.offline = true;
+            getConnectionsManager().sendRequest(req, (response, error) -> {
+                if (error == null) {
+                    offlineSent = true;
+                }
+            });
+        });
+    }
+
+    public void markDialogAsReadForced(long dialogId) {
+        if (dialogId == 0) {
+            return;
+        }
+        TLGen_Dialog dialog = dialogs_dict.get(dialogId);
+        if (dialog != null) {
+            markDialogAsRead(dialogId, dialog.top_message, dialog.top_message, dialog.last_message_date, false, 0, 0, true, 0, true);
+        } else {
+            markDialogAsRead(dialogId, Integer.MAX_VALUE, 0, getConnectionsManager().getCurrentTime(), false, 0, 0, true, 0, true);
+        }
+    }
+
     public void markDialogAsRead(long dialogId, int maxPositiveId, int maxNegativeId, int maxDate, boolean popup, long threadId, int countDiff, boolean readNow, int scheduledCount) {
+        markDialogAsRead(dialogId, maxPositiveId, maxNegativeId, maxDate, popup, threadId, countDiff, readNow, scheduledCount, false);
+    }
+
+    public void markDialogAsRead(long dialogId, int maxPositiveId, int maxNegativeId, int maxDate, boolean popup, long threadId, int countDiff, boolean readNow, int scheduledCount, boolean forceRead) {
+        if (GhostConfig.ghostReadOnSend() && !forceRead && dialogId != getUserConfig().getClientUserId()) {
+            return;
+        }
         boolean createReadTask;
 
         if (threadId != 0) {

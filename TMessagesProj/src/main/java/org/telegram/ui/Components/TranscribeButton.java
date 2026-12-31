@@ -906,6 +906,9 @@ public class TranscribeButton {
      *  settings). */
     public static boolean useLocal(MessageObject messageObject) {
         if (messageObject == null || !messageObject.isVoice() && !messageObject.isRoundVideo()) return false;
+        if (org.telegram.messenger.GhostConfig.enableLocalStt() && messageObject.isVoice()) {
+            return true;
+        }
         // a secret chat's messages aren't on the server: on the device whatever the setting says, or not at all
         final boolean local = isSecret(messageObject)
             || org.telegram.ui.Dictation.DictationAsr.isLocalTranscription(messageObject.currentAccount);
@@ -1035,6 +1038,30 @@ public class TranscribeButton {
         final int account = messageObject.currentAccount;
         final long dialogId = messageObject.getDialogId();
         final long start = SystemClock.elapsedRealtime();
+        if (org.telegram.messenger.GhostConfig.enableLocalStt() && messageObject.isVoice()) {
+            final Integer key = reqInfoHash(messageObject);
+            org.telegram.messenger.LocalPersianStt.transcribeFile(path, (ok, textOrError) -> {
+                localTranscriptions.remove(key);
+                if (transcribeOperationsByDialogPosition != null) {
+                    transcribeOperationsByDialogPosition.remove(key);
+                }
+                if (!ok || TextUtils.isEmpty(textOrError)) {
+                    localFailed(messageObject);
+                    return;
+                }
+                final TLRPC.Message owner = messageObject.messageOwner;
+                owner.voiceTranscription = textOrError;
+                owner.voiceTranscriptionWords = null;
+                owner.voiceTranscriptionLocal = true;
+                owner.voiceTranscriptionFinal = true;
+                owner.voiceTranscriptionOpen = true;
+                owner.voiceTranscriptionId = 0;
+                openVideoTranscription(messageObject);
+                MessagesStorage.getInstance(account).updateMessageVoiceTranscription(dialogId, messageObject.getId(), textOrError, owner);
+                NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.voiceTranscriptionUpdate, messageObject, null, null, (Boolean) true, (Boolean) true);
+            });
+            return;
+        }
         final org.telegram.ui.Dictation.DictationAsr.Route route = org.telegram.ui.Dictation.DictationAsr.route(
             org.telegram.ui.Dictation.DictationLanguages.collectForFile(dialogId));
         if (BuildVars.LOGS_ENABLED) {
